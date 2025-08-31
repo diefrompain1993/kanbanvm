@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import axios from "axios";
 import {
+  fetchTasks,
   addTaskToSheet,
   updateTaskInSheet,
   deleteTaskFromSheet
@@ -18,7 +19,6 @@ export default function App() {
   const [darkTheme, setDarkTheme] = useState(
     localStorage.getItem("kanban-theme") === "dark"
   );
-
   // фильтр/сорт/поиск
   const [filterStatus, setFilterStatus] = useState("all");
   const [sortValue, setSortValue] = useState("none");
@@ -42,13 +42,6 @@ export default function App() {
 
   // → ДОБАВИТЬ: ref для контейнера досок (нужно для drag-to-scroll)
   const boardsContainerRef = useRef(null);
-
-  useEffect(() => {
-    const token = localStorage.getItem('kanban-token');
-    if (token) {
-      axios.defaults.headers.common['Authorization'] = 'Bearer ' + token;
-    }
-  }, []);
 
   useEffect(() => {
     const handleResize = () => {
@@ -123,20 +116,26 @@ export default function App() {
 
   // === Загрузка данных (API) ===
   useEffect(() => {
-    if (!loggedIn) return;
-    axios.get("/api/board")
-      .then((res) => {
-        const tasks = res.data.tasks || [];
-        const grouped = statuses.map((st, i) => ({
-          id: `${i + 1}`,
-          title: st,
-          cards: tasks.filter((t) => t.status === st),
-        }));
-        setBoards(grouped);
-      })
-      .catch((err) => console.error("Ошибка загрузки:", err));
-  }, [loggedIn]);
+  if (!loggedIn) return;
 
+  fetchTasks()
+    .then((tasks) => {
+      const grouped = statuses.map((st, i) => ({
+        id:    `${i+1}`,
+        title: st,
+        cards: tasks.filter((t) => t.status === st),
+      }));
+      setBoards(grouped);
+    })
+    .catch((err) => {
+      console.error("Ошибка загрузки:", err);
+      // Если 401 — сбросим логин и покажем форму
+      if (err.message.includes("401")) {
+        localStorage.removeItem("kanban-token");
+        setLoggedIn(false);
+      }
+    });  
+}, [loggedIn]);
   // === Сохранение темы в localStorage ===
   useEffect(() => {
     localStorage.setItem("kanban-theme", darkTheme ? "dark" : "light");
@@ -231,8 +230,7 @@ export default function App() {
           : b
       )
     );
-    axios.post("/api/addTask", { card: cardData })
-    addTaskToSheet({
+     addTaskToSheet({
       id:          cardData.id,
       title:       cardData.title,
       description: cardData.description,
@@ -257,18 +255,8 @@ export default function App() {
           : b
       )
     );
-    axios.post("/api/editTask", { card: updatedCard })
-    updateTaskInSheet({
-      id:          updatedCard.id,
-      title:       updatedCard.title,
-      description: updatedCard.description,
-      status:      updatedCard.status,
-      startDate:   updatedCard.startDate,
-      dueDate:     updatedCard.dueDate,
-      priority:    updatedCard.priority,
-      labels:      updatedCard.labels
-    }).catch(console.error);
-  };
+    updateTaskInSheet(updatedCard).catch(console.error);
+ };
 
   const removeCard = (boardId, cardId) => {
     setBoards((bs) =>
@@ -278,7 +266,7 @@ export default function App() {
           : b
       )
     );
-    axios.post("/api/deleteTask", { id: cardId })
+    
     deleteTaskFromSheet(cardId).catch(console.error);
   };
 
@@ -321,18 +309,8 @@ export default function App() {
       })
     );
 
-    axios.post("/api/updateTask", { card: movedCard })
-    updateTaskInSheet({
-      id:          movedCard.id,
-      title:       movedCard.title,
-      description: movedCard.description,
-      status:      movedCard.status,
-      startDate:   movedCard.startDate,
-      dueDate:     movedCard.dueDate,
-      priority:    movedCard.priority,
-      labels:      movedCard.labels,
-    }).catch(console.error);
-  };
+updateTaskInSheet(movedCard).catch(console.error);  
+};
 
   // === JSX страницы ===
   if (!loggedIn) {
